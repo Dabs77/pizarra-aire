@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pizarra en el aire · Hand tracking</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="stage">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="board"></canvas>
+    <canvas id="overlay"></canvas>
+  </div>
+
+  <nav id="toolbar" aria-label="Herramientas">
+    <div class="group" id="colors"></div>
+    <div class="sep"></div>
+    <div class="group" id="sizes"></div>
+    <div class="sep"></div>
+    <div class="group">
+      <button class="tool" data-action="eraser" title="Borrador (E)">🧽</button>
+      <button class="tool" data-action="undo" title="Deshacer (Z)">↩️</button>
+      <button class="tool" data-action="clear" title="Limpiar (C)">🗑️</button>
+      <button class="tool" data-action="background" title="Cámara / pizarra (B)">🎥</button>
+      <button class="tool" data-action="save" title="Guardar PNG (S)">💾</button>
+    </div>
+  </nav>
+
+  <div id="status">
+    <span id="mode">Cargando modelo…</span>
+    <span id="fps"></span>
+  </div>
+
+  <aside id="help">
+    <strong>Gestos</strong>
+    <ul>
+      <li>☝️ Solo índice → <b>dibujar</b></li>
+      <li>✌️ Índice + medio → <b>mover sin dibujar</b> / elegir en la barra</li>
+      <li>🖐️ Mano abierta → <b>borrar</b></li>
+      <li>✊ Puño → <b>pausa</b></li>
+    </ul>
+    <small>Teclas: Z deshacer · C limpiar · S guardar · B fondo · H ocultar ayuda</small>
+  </aside>
+
+  <div id="start">
+    <div class="card">
+      <h1>✍️ Pizarra en el aire</h1>
+      <p>Dibuja moviendo el dedo índice frente a la cámara.<br />Todo se procesa en tu navegador: el video no sale de tu equipo.</p>
+      <button id="startBtn">Activar cámara</button>
+      <p id="error" class="error"></p>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

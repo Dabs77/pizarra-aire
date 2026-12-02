@@ -1,0 +1,589 @@
+// Pizarra en el aire — dibuja con el dedo índice usando hand tracking (MediaPipe).
+import {
+  HandLandmarker,
+  FilesetResolver,
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+// ---------------------------------------------------------------- Config
+const COLORS = ["#111111", "#e63946", "#1d4ed8", "#16a34a", "#f59e0b", "#8b5cf6", "#ffffff"];
+const SIZES = [4, 9, 18];
+const ERASER_SIZE = 44; // borrador de la barra
+const PALM_ERASER_SIZE = 80; // borrador con la mano abierta
+const DWELL_MS = 650; // tiempo apuntando a un botón para activarlo
+const STABLE_FRAMES = { draw: 2, hover: 3, pause: 4, erase: 7 }; // anti-parpadeo
+const BOARD_BG = "#fbfbf8";
+
+// ---------------------------------------------------------------- DOM
+const $ = (s) => document.querySelector(s);
+const stage = $("#stage");
+const video = $("#video");
+const board = $("#board");
+const overlay = $("#overlay");
+const bctx = board.getContext("2d");
+const octx = overlay.getContext("2d");
+const modeEl = $("#mode");
+const fpsEl = $("#fps");
+
+// ---------------------------------------------------------------- Estado
+const state = {
+  color: COLORS[0],
+  size: SIZES[1],
+  tool: "pen", // "pen" | "eraser"
+  showCamera: false,
+  strokes: [],
+  current: null,
+  lastCleared: null,
+};
+
+let W = 0;
+let H = 0;
+let DPR = 1;
+let landmarker = null;
+
+// ---------------------------------------------------------------- Filtro One Euro (suaviza el temblor sin agregar mucho retraso)
+class OneEuro {
+  constructor(minCutoff = 1.0, beta = 0.012, dCutoff = 1.0) {
+    Object.assign(this, { minCutoff, beta, dCutoff });
+    this.reset();
+  }
+  reset() {
+    this.x = null;
+    this.dx = 0;
+    this.t = 0;
+  }
+  static alpha(cutoff, dt) {
+    const tau = 1 / (2 * Math.PI * cutoff);
+    return 1 / (1 + tau / dt);
+  }
+  filter(x, t) {
+    if (this.x === null) {
+      this.x = x;
+      this.t = t;
+      return x;
+    }
+    const dt = Math.max(t - this.t, 1e-3);
+    this.t = t;
+    const dx = (x - this.x) / dt;
+    this.dx += OneEuro.alpha(this.dCutoff, dt) * (dx - this.dx);
+    const cutoff = this.minCutoff + this.beta * Math.abs(this.dx);
+    this.x += OneEuro.alpha(cutoff, dt) * (x - this.x);
+    return this.x;
+  }
+}
+
+class PointFilter {
+  constructor() {
+    this.fx = new OneEuro();
+    this.fy = new OneEuro();
+  }
+  reset() {
+    this.fx.reset();
+    this.fy.reset();
+  }
+  filter(p, t) {
+    return { x: this.fx.filter(p.x, t), y: this.fy.filter(p.y, t) };
+  }
+}
+
+const tipFilter = new PointFilter();
+const palmFilter = new PointFilter();
+
+// ---------------------------------------------------------------- Lienzo
+function resize() {
+  W = window.innerWidth;
+  H = window.innerHeight;
+  DPR = window.devicePixelRatio || 1;
+  for (const c of [board, overlay]) {
+    c.width = Math.round(W * DPR);
+    c.height = Math.round(H * DPR);
+  }
+  bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  octx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  redraw();
+}
+
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+function applyStyle(ctx, s) {
+  ctx.globalCompositeOperation = s.erase ? "destination-out" : "source-over";
+  ctx.strokeStyle = s.color;
+  ctx.fillStyle = s.color;
+  ctx.lineWidth = s.size;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+}
+
+// Dibuja el tramo que termina en el punto i (curvas cuadráticas entre puntos medios).
+function drawSegment(ctx, s, i) {
+  const pts = s.points;
+  applyStyle(ctx, s);
+  if (i === 0) {
+    ctx.beginPath();
+    ctx.arc(pts[0].x, pts[0].y, s.size / 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const p1 = pts[i - 1];
+    const p2 = pts[i];
+    const m1 = i === 1 ? p1 : mid(pts[i - 2], p1);
+    const m2 = mid(p1, p2);
+    ctx.beginPath();
+    ctx.moveTo(m1.x, m1.y);
+    ctx.quadraticCurveTo(p1.x, p1.y, m2.x, m2.y);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// Cierra el último medio tramo del trazo.
+function drawTail(ctx, s) {
+  const pts = s.points;
+  const n = pts.length;
+  if (n < 2) return;
+  applyStyle(ctx, s);
+  const m = mid(pts[n - 2], pts[n - 1]);
+  ctx.beginPath();
+  ctx.moveTo(m.x, m.y);
+  ctx.lineTo(pts[n - 1].x, pts[n - 1].y);
+  ctx.stroke();
+  ctx.globalCompositeOperation = "source-over";
+}
+
+function drawStroke(ctx, s, finished = true) {
+  for (let i = 0; i < s.points.length; i++) drawSegment(ctx, s, i);
+  if (finished) drawTail(ctx, s);
+}
+
+function redraw() {
+  bctx.clearRect(0, 0, W, H);
+  for (const s of state.strokes) drawStroke(bctx, s);
+  if (state.current) drawStroke(bctx, state.current, false);
+}
+
+function brushFor(kind) {
+  if (kind === "palm") return { erase: true, size: PALM_ERASER_SIZE, color: "#000" };
+  if (state.tool === "eraser") return { erase: true, size: ERASER_SIZE, color: "#000" };
+  return { erase: false, size: state.size, color: state.color };
+}
+
+function addPoint(p, kind) {
+  const brush = brushFor(kind);
+  const cur = state.current;
+  if (!cur || cur.kind !== kind || cur.erase !== brush.erase) {
+    endStroke();
+    state.current = { ...brush, kind, points: [] };
+  }
+  const s = state.current;
+  const last = s.points[s.points.length - 1];
+  if (last && Math.hypot(p.x - last.x, p.y - last.y) < 1.5) return;
+  s.points.push({ x: p.x, y: p.y });
+  drawSegment(bctx, s, s.points.length - 1);
+}
+
+function endStroke() {
+  const s = state.current;
+  if (!s) return;
+  drawTail(bctx, s);
+  if (s.points.length) state.strokes.push(s);
+  state.current = null;
+  state.lastCleared = null;
+}
+
+// ---------------------------------------------------------------- Acciones
+function undo() {
+  endStroke();
+  if (state.strokes.length) state.strokes.pop();
+  else if (state.lastCleared) state.strokes = state.lastCleared;
+  state.lastCleared = null;
+  redraw();
+}
+
+function clearBoard() {
+  endStroke();
+  if (!state.strokes.length) return;
+  state.lastCleared = state.strokes; // se puede recuperar con deshacer
+  state.strokes = [];
+  redraw();
+}
+
+function toggleCamera() {
+  state.showCamera = !state.showCamera;
+  stage.classList.toggle("camera", state.showCamera);
+  document.querySelector('[data-action="background"]').classList.toggle("active", state.showCamera);
+}
+
+function save() {
+  const c = document.createElement("canvas");
+  c.width = board.width;
+  c.height = board.height;
+  const x = c.getContext("2d");
+  x.fillStyle = BOARD_BG;
+  x.fillRect(0, 0, c.width, c.height);
+  if (state.showCamera && video.videoWidth) {
+    const s = Math.max(c.width / video.videoWidth, c.height / video.videoHeight);
+    const dw = video.videoWidth * s;
+    const dh = video.videoHeight * s;
+    x.save();
+    x.globalAlpha = 0.55;
+    x.translate(c.width, 0);
+    x.scale(-1, 1);
+    x.drawImage(video, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+    x.restore();
+  }
+  x.drawImage(board, 0, 0);
+  const a = document.createElement("a");
+  a.download = `pizarra-${new Date().toISOString().replace(/[:.]/g, "-")}.png`;
+  a.href = c.toDataURL("image/png");
+  a.click();
+}
+
+// ---------------------------------------------------------------- Barra de herramientas
+function makeButton(parent, cls, title, onClick) {
+  const b = document.createElement("button");
+  b.className = `tool ${cls}`;
+  b.title = title;
+  b.addEventListener("click", onClick);
+  parent.appendChild(b);
+  return b;
+}
+
+function setActive(selector, el) {
+  document.querySelectorAll(selector).forEach((b) => b.classList.toggle("active", b === el));
+}
+
+function buildToolbar() {
+  const colors = $("#colors");
+  COLORS.forEach((c, i) => {
+    const b = makeButton(colors, "color", `Color ${c}`, () => {
+      state.color = c;
+      state.tool = "pen";
+      setActive(".tool.color", b);
+      $('[data-action="eraser"]').classList.remove("active");
+    });
+    b.style.setProperty("--c", c);
+    if (i === 0) b.classList.add("active");
+  });
+
+  const sizes = $("#sizes");
+  SIZES.forEach((sz, i) => {
+    const b = makeButton(sizes, "size", `Grosor ${sz}px`, () => {
+      state.size = sz;
+      setActive(".tool.size", b);
+    });
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.width = dot.style.height = `${Math.max(6, sz * 1.3)}px`;
+    b.appendChild(dot);
+    if (i === 1) b.classList.add("active");
+  });
+
+  const actions = {
+    eraser: (b) => {
+      state.tool = state.tool === "eraser" ? "pen" : "eraser";
+      b.classList.toggle("active", state.tool === "eraser");
+    },
+    undo,
+    clear: clearBoard,
+    background: toggleCamera,
+    save,
+  };
+  document.querySelectorAll("[data-action]").forEach((b) => {
+    b.addEventListener("click", () => actions[b.dataset.action](b));
+  });
+
+  document.querySelectorAll(".tool").forEach((b) => {
+    const ring = document.createElement("span");
+    ring.className = "ring";
+    b.appendChild(ring);
+  });
+}
+
+const toolbarEl = $("#toolbar");
+
+function hitToolbar(p, pad = 6) {
+  const r = toolbarEl.getBoundingClientRect();
+  if (p.x < r.left - pad || p.x > r.right + pad || p.y < r.top - pad || p.y > r.bottom + pad) {
+    return { overBar: false, button: null };
+  }
+  for (const b of toolbarEl.querySelectorAll(".tool")) {
+    const br = b.getBoundingClientRect();
+    if (p.x >= br.left - pad && p.x <= br.right + pad && p.y >= br.top - pad && p.y <= br.bottom + pad) {
+      return { overBar: true, button: b };
+    }
+  }
+  return { overBar: true, button: null };
+}
+
+// "Click" con la mano: mantener el dedo sobre un botón DWELL_MS.
+let dwell = { el: null, start: 0, fired: false };
+
+function updateDwell(el, now) {
+  if (el !== dwell.el) {
+    if (dwell.el) {
+      dwell.el.classList.remove("hover");
+      dwell.el.style.setProperty("--p", 0);
+    }
+    dwell = { el, start: now, fired: false };
+    if (el) el.classList.add("hover");
+  }
+  if (!el || dwell.fired) return;
+  const p = Math.min(1, (now - dwell.start) / DWELL_MS);
+  el.style.setProperty("--p", p);
+  if (p >= 1) {
+    dwell.fired = true;
+    el.style.setProperty("--p", 0);
+    el.click();
+  }
+}
+
+// ---------------------------------------------------------------- Gestos
+function toScreen(lm) {
+  // Igual que object-fit: cover + espejo horizontal del <video>.
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const s = Math.max(W / vw, H / vh);
+  const dw = vw * s;
+  const dh = vh * s;
+  return { x: W - (lm.x * dw + (W - dw) / 2), y: lm.y * dh + (H - dh) / 2 };
+}
+
+function fingerStates(lm) {
+  const aspect = video.videoWidth / video.videoHeight;
+  const d = (a, b) => Math.hypot((lm[a].x - lm[b].x) * aspect, lm[a].y - lm[b].y);
+  // Un dedo está extendido si la punta está bastante más lejos de la muñeca que la articulación media.
+  const ext = (tip, pip) => d(tip, 0) > d(pip, 0) * 1.12;
+  return {
+    index: ext(8, 6),
+    middle: ext(12, 10),
+    ring: ext(16, 14),
+    pinky: ext(20, 18),
+  };
+}
+
+function classify(f) {
+  const n = f.index + f.middle + f.ring + f.pinky;
+  if (n >= 4) return "erase";
+  if (n === 0) return "pause";
+  if (f.index && !f.middle && !f.ring && !f.pinky) return "draw";
+  return "hover";
+}
+
+function palmCenter(lm) {
+  const ids = [0, 5, 9, 13, 17];
+  const p = { x: 0, y: 0 };
+  for (const i of ids) {
+    p.x += lm[i].x / ids.length;
+    p.y += lm[i].y / ids.length;
+  }
+  return p;
+}
+
+const MODE_LABEL = {
+  none: "✋ Muestra tu mano a la cámara",
+  draw: "☝️ Dibujando",
+  hover: "✌️ Moviendo",
+  erase: "🖐️ Borrando",
+  pause: "✊ Pausa",
+};
+
+let gesture = "none";
+let rawGesture = null;
+let rawCount = 0;
+
+function setGesture(g) {
+  if (g === gesture) return;
+  gesture = g;
+  endStroke();
+  modeEl.textContent = MODE_LABEL[g];
+}
+
+function handLost() {
+  rawGesture = null;
+  rawCount = 0;
+  setGesture("none");
+  tipFilter.reset();
+  palmFilter.reset();
+  updateDwell(null, 0);
+}
+
+// ---------------------------------------------------------------- Overlay (cursor + esqueleto)
+function drawOverlay(lm, tip, palm) {
+  octx.clearRect(0, 0, W, H);
+  if (!lm) return;
+
+  // Esqueleto de la mano (tenue)
+  const pts = lm.map(toScreen);
+  octx.lineWidth = 2;
+  octx.strokeStyle = state.showCamera ? "rgba(255,255,255,0.55)" : "rgba(0,0,0,0.12)";
+  octx.beginPath();
+  for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
+    octx.moveTo(pts[start].x, pts[start].y);
+    octx.lineTo(pts[end].x, pts[end].y);
+  }
+  octx.stroke();
+
+  // Cursor
+  octx.lineWidth = 2.5;
+  if (gesture === "erase") {
+    octx.strokeStyle = "#ef4444";
+    octx.setLineDash([6, 6]);
+    octx.beginPath();
+    octx.arc(palm.x, palm.y, PALM_ERASER_SIZE / 2, 0, Math.PI * 2);
+    octx.stroke();
+    octx.setLineDash([]);
+    return;
+  }
+
+  const eraserTool = state.tool === "eraser";
+  const r = eraserTool ? ERASER_SIZE / 2 : Math.max(state.size / 2, 4);
+  octx.beginPath();
+  octx.arc(tip.x, tip.y, r + (gesture === "draw" ? 0 : 6), 0, Math.PI * 2);
+  if (gesture === "draw" && !eraserTool) {
+    octx.fillStyle = state.color;
+    octx.fill();
+    octx.strokeStyle = state.color === "#ffffff" ? "#111" : "#fff";
+  } else {
+    octx.strokeStyle = gesture === "pause" ? "#9ca3af" : eraserTool ? "#ef4444" : state.color;
+  }
+  octx.stroke();
+}
+
+// ---------------------------------------------------------------- Bucle principal
+let lastVideoTime = -1;
+let frames = 0;
+let fpsT0 = performance.now();
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!landmarker || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+
+  const res = landmarker.detectForVideo(video, now);
+
+  frames++;
+  if (now - fpsT0 > 1000) {
+    fpsEl.textContent = `${Math.round((frames * 1000) / (now - fpsT0))} fps`;
+    frames = 0;
+    fpsT0 = now;
+  }
+
+  const lm = res.landmarks && res.landmarks[0];
+  if (!lm) {
+    handLost();
+    drawOverlay(null);
+    return;
+  }
+
+  // Gesto con histéresis: debe repetirse varios frames antes de cambiar.
+  const g = classify(fingerStates(lm));
+  if (g === rawGesture) rawCount++;
+  else {
+    rawGesture = g;
+    rawCount = 1;
+  }
+  if (g !== gesture && rawCount >= STABLE_FRAMES[g]) setGesture(g);
+
+  const t = now / 1000;
+  const tip = tipFilter.filter(toScreen(lm[8]), t);
+  const palm = palmFilter.filter(toScreen(palmCenter(lm)), t);
+
+  const hit = hitToolbar(tip);
+  const pointing = gesture === "draw" || gesture === "hover";
+  updateDwell(pointing ? hit.button : null, now);
+
+  if (gesture === "draw" && !hit.overBar) addPoint(tip, "tip");
+  else if (gesture === "erase") addPoint(palm, "palm");
+  else endStroke();
+
+  drawOverlay(lm, tip, palm);
+}
+
+// ---------------------------------------------------------------- Arranque
+async function createLandmarker() {
+  const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
+  const opts = (delegate) => ({
+    baseOptions: { modelAssetPath: MODEL_URL, delegate },
+    runningMode: "VIDEO",
+    numHands: 1,
+    minHandDetectionConfidence: 0.6,
+    minHandPresenceConfidence: 0.6,
+    minTrackingConfidence: 0.5,
+  });
+  try {
+    return await HandLandmarker.createFromOptions(fileset, opts("GPU"));
+  } catch (e) {
+    console.warn("GPU no disponible, usando CPU", e);
+    return HandLandmarker.createFromOptions(fileset, opts("CPU"));
+  }
+}
+
+const landmarkerReady = createLandmarker()
+  .then((l) => {
+    landmarker = l;
+    return l;
+  })
+  .catch((e) => {
+    $("#error").textContent = `No se pudo cargar el modelo: ${e.message}`;
+    throw e;
+  });
+
+async function start() {
+  const btn = $("#startBtn");
+  const err = $("#error");
+  btn.disabled = true;
+  btn.textContent = "Iniciando…";
+  err.textContent = "";
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+      audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    await landmarkerReady;
+    $("#start").classList.add("hidden");
+    modeEl.textContent = MODE_LABEL.none;
+    requestAnimationFrame(loop);
+  } catch (e) {
+    console.error(e);
+    err.textContent =
+      e.name === "NotAllowedError"
+        ? "Permiso de cámara denegado. Habilítalo en el navegador y recarga."
+        : e.name === "NotFoundError"
+          ? "No se encontró ninguna cámara."
+          : `Error: ${e.message}`;
+    btn.disabled = false;
+    btn.textContent = "Reintentar";
+  }
+}
+
+// ---------------------------------------------------------------- Ratón (para probar sin cámara)
+board.addEventListener("pointerdown", (e) => {
+  board.setPointerCapture(e.pointerId);
+  addPoint({ x: e.clientX, y: e.clientY }, "mouse");
+});
+board.addEventListener("pointermove", (e) => {
+  if (e.buttons) addPoint({ x: e.clientX, y: e.clientY }, "mouse");
+});
+board.addEventListener("pointerup", endStroke);
+
+// ---------------------------------------------------------------- Teclado
+window.addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (k === "z") undo();
+  else if (k === "c") clearBoard();
+  else if (k === "s") {
+    e.preventDefault();
+    save();
+  } else if (k === "b") toggleCamera();
+  else if (k === "e") $('[data-action="eraser"]').click();
+  else if (k === "h") $("#help").classList.toggle("hidden");
+});
+
+window.addEventListener("resize", resize);
+$("#startBtn").addEventListener("click", start);
+buildToolbar();
+resize();
