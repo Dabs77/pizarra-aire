@@ -23,6 +23,7 @@
       <button class="tool" data-action="undo" title="Deshacer (Z)">↩️</button>
       <button class="tool" data-action="clear" title="Limpiar (C)">🗑️</button>
       <button class="tool" data-action="background" title="Cámara / pizarra (B)">🎥</button>
+      <button class="tool" data-action="panel" title="Panel de seguimiento (K)">🦴</button>
       <button class="tool" data-action="save" title="Guardar PNG (S)">💾</button>
     </div>
   </nav>
@@ -32,6 +33,15 @@
     <span id="fps"></span>
   </div>
 
+  <aside id="panel">
+    <header>
+      <span>Seguimiento de la mano</span>
+      <span id="panelGesture">—</span>
+    </header>
+    <canvas id="handCam"></canvas>
+    <div id="fingers"></div>
+  </aside>
+
   <aside id="help">
     <strong>Gestos</strong>
     <ul>
@@ -40,7 +50,7 @@
       <li>🖐️ Mano abierta → <b>borrar</b></li>
       <li>✊ Puño → <b>pausa</b></li>
     </ul>
-    <small>Teclas: Z deshacer · C limpiar · S guardar · B fondo · H ocultar ayuda</small>
+    <small>Teclas: Z deshacer · C limpiar · S guardar · B fondo · K panel · H ocultar ayuda</small>
   </aside>
 
   <div id="start">

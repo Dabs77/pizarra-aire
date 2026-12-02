@@ -16,6 +16,17 @@ const PALM_ERASER_SIZE = 80; // borrador con la mano abierta
 const DWELL_MS = 650; // tiempo apuntando a un botón para activarlo
 const STABLE_FRAMES = { draw: 2, hover: 3, pause: 4, erase: 7 }; // anti-parpadeo
 const BOARD_BG = "#fbfbf8";
+const VIDEO_OPACITY = 0.85; // igual que en style.css
+
+// Colores por dedo para el panel de seguimiento
+const FINGERS = [
+  { key: "thumb", name: "Pulgar", color: "#f87171", chain: [0, 1, 2, 3, 4] },
+  { key: "index", name: "Índice", color: "#fbbf24", chain: [0, 5, 6, 7, 8] },
+  { key: "middle", name: "Medio", color: "#34d399", chain: [9, 10, 11, 12] },
+  { key: "ring", name: "Anular", color: "#60a5fa", chain: [13, 14, 15, 16] },
+  { key: "pinky", name: "Meñique", color: "#c084fc", chain: [0, 17, 18, 19, 20] },
+];
+const PALM_CHAIN = [5, 9, 13, 17];
 
 // ---------------------------------------------------------------- DOM
 const $ = (s) => document.querySelector(s);
@@ -27,13 +38,18 @@ const bctx = board.getContext("2d");
 const octx = overlay.getContext("2d");
 const modeEl = $("#mode");
 const fpsEl = $("#fps");
+const panelEl = $("#panel");
+const handCam = $("#handCam");
+const pctx = handCam.getContext("2d");
+const panelGestureEl = $("#panelGesture");
 
 // ---------------------------------------------------------------- Estado
 const state = {
   color: COLORS[0],
   size: SIZES[1],
   tool: "pen", // "pen" | "eraser"
-  showCamera: false,
+  showCamera: true,
+  showPanel: true,
   strokes: [],
   current: null,
   lastCleared: null,
@@ -103,7 +119,16 @@ function resize() {
   }
   bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   octx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  sizePanel();
   redraw();
+}
+
+function sizePanel() {
+  const cssW = handCam.clientWidth || 300;
+  const aspect = video.videoWidth ? video.videoWidth / video.videoHeight : 16 / 9;
+  handCam.style.aspectRatio = `${aspect}`;
+  handCam.width = Math.round(cssW * DPR);
+  handCam.height = Math.round((cssW / aspect) * DPR);
 }
 
 const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -209,10 +234,25 @@ function clearBoard() {
   redraw();
 }
 
+function applyCamera() {
+  stage.classList.toggle("camera", state.showCamera);
+  $('[data-action="background"]').classList.toggle("active", state.showCamera);
+}
+
 function toggleCamera() {
   state.showCamera = !state.showCamera;
-  stage.classList.toggle("camera", state.showCamera);
-  document.querySelector('[data-action="background"]').classList.toggle("active", state.showCamera);
+  applyCamera();
+}
+
+function applyPanel() {
+  panelEl.classList.toggle("hidden", !state.showPanel);
+  $('[data-action="panel"]').classList.toggle("active", state.showPanel);
+  if (state.showPanel) sizePanel();
+}
+
+function togglePanel() {
+  state.showPanel = !state.showPanel;
+  applyPanel();
 }
 
 function save() {
@@ -227,7 +267,7 @@ function save() {
     const dw = video.videoWidth * s;
     const dh = video.videoHeight * s;
     x.save();
-    x.globalAlpha = 0.55;
+    x.globalAlpha = VIDEO_OPACITY;
     x.translate(c.width, 0);
     x.scale(-1, 1);
     x.drawImage(video, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
@@ -288,6 +328,7 @@ function buildToolbar() {
     undo,
     clear: clearBoard,
     background: toggleCamera,
+    panel: togglePanel,
     save,
   };
   document.querySelectorAll("[data-action]").forEach((b) => {
@@ -299,6 +340,19 @@ function buildToolbar() {
     ring.className = "ring";
     b.appendChild(ring);
   });
+
+  const fingersEl = $("#fingers");
+  for (const f of FINGERS) {
+    const el = document.createElement("div");
+    el.className = "finger";
+    el.id = `finger-${f.key}`;
+    el.textContent = f.name;
+    el.style.setProperty("--c", f.color);
+    fingersEl.appendChild(el);
+  }
+
+  applyCamera();
+  applyPanel();
 }
 
 const toolbarEl = $("#toolbar");
@@ -356,6 +410,8 @@ function fingerStates(lm) {
   // Un dedo está extendido si la punta está bastante más lejos de la muñeca que la articulación media.
   const ext = (tip, pip) => d(tip, 0) > d(pip, 0) * 1.12;
   return {
+    // Pulgar: la punta se aleja de la base del dedo medio más que su articulación (solo informativo).
+    thumb: d(4, 9) > d(3, 9) * 1.1,
     index: ext(8, 6),
     middle: ext(12, 10),
     ring: ext(16, 14),
@@ -398,6 +454,7 @@ function setGesture(g) {
   gesture = g;
   endStroke();
   modeEl.textContent = MODE_LABEL[g];
+  panelGestureEl.textContent = g === "none" ? "✋ Sin mano" : MODE_LABEL[g];
 }
 
 function handLost() {
@@ -451,6 +508,72 @@ function drawOverlay(lm, tip, palm) {
   octx.stroke();
 }
 
+// ---------------------------------------------------------------- Panel lateral: video + esqueleto completo
+function drawPanel(lm, fingers) {
+  if (!state.showPanel) return;
+  const w = handCam.width;
+  const h = handCam.height;
+  pctx.setTransform(1, 0, 0, 1, 0, 0);
+  pctx.save();
+  pctx.translate(w, 0);
+  pctx.scale(-1, 1);
+  pctx.drawImage(video, 0, 0, w, h);
+  pctx.restore();
+  pctx.fillStyle = "rgba(0,0,0,0.3)";
+  pctx.fillRect(0, 0, w, h);
+
+  for (const f of FINGERS) {
+    document.getElementById(`finger-${f.key}`).classList.toggle("on", !!(fingers && fingers[f.key]));
+  }
+
+  if (!lm) {
+    pctx.fillStyle = "rgba(255,255,255,0.8)";
+    pctx.font = `${Math.round(14 * DPR)}px system-ui, sans-serif`;
+    pctx.textAlign = "center";
+    pctx.fillText("Sin mano detectada", w / 2, h / 2);
+    return;
+  }
+
+  const P = lm.map((p) => ({ x: (1 - p.x) * w, y: p.y * h }));
+  const lw = Math.max(2, w / 110);
+  pctx.lineCap = "round";
+  pctx.lineJoin = "round";
+
+  const chain = (ids, color, width) => {
+    pctx.strokeStyle = color;
+    pctx.lineWidth = width;
+    pctx.beginPath();
+    pctx.moveTo(P[ids[0]].x, P[ids[0]].y);
+    for (const i of ids.slice(1)) pctx.lineTo(P[i].x, P[i].y);
+    pctx.stroke();
+  };
+
+  chain(PALM_CHAIN, "rgba(255,255,255,0.85)", lw);
+  for (const f of FINGERS) chain(f.chain, f.color, fingers[f.key] ? lw * 1.4 : lw * 0.8);
+
+  // Articulaciones
+  const colorOf = (i) => (i === 0 ? "#fff" : FINGERS[Math.min(4, Math.floor((i - 1) / 4))].color);
+  P.forEach((p, i) => {
+    const isTip = [4, 8, 12, 16, 20].includes(i);
+    pctx.beginPath();
+    pctx.arc(p.x, p.y, isTip ? lw * 1.9 : lw * 1.2, 0, Math.PI * 2);
+    pctx.fillStyle = isTip ? colorOf(i) : "#fff";
+    pctx.fill();
+    pctx.lineWidth = lw * 0.5;
+    pctx.strokeStyle = "rgba(0,0,0,0.6)";
+    pctx.stroke();
+  });
+
+  // Marca el punto que controla el lápiz (índice) o el borrador (palma)
+  const target = gesture === "erase" ? palmCenter(lm) : lm[8];
+  const t = { x: (1 - target.x) * w, y: target.y * h };
+  pctx.beginPath();
+  pctx.arc(t.x, t.y, lw * (gesture === "erase" ? 6 : 3.5), 0, Math.PI * 2);
+  pctx.lineWidth = lw * 0.8;
+  pctx.strokeStyle = gesture === "erase" ? "#ef4444" : gesture === "draw" ? "#22c55e" : "#e5e7eb";
+  pctx.stroke();
+}
+
 // ---------------------------------------------------------------- Bucle principal
 let lastVideoTime = -1;
 let frames = 0;
@@ -474,11 +597,13 @@ function loop(now) {
   if (!lm) {
     handLost();
     drawOverlay(null);
+    drawPanel(null, null);
     return;
   }
 
   // Gesto con histéresis: debe repetirse varios frames antes de cambiar.
-  const g = classify(fingerStates(lm));
+  const fingers = fingerStates(lm);
+  const g = classify(fingers);
   if (g === rawGesture) rawCount++;
   else {
     rawGesture = g;
@@ -499,6 +624,7 @@ function loop(now) {
   else endStroke();
 
   drawOverlay(lm, tip, palm);
+  drawPanel(lm, fingers);
 }
 
 // ---------------------------------------------------------------- Arranque
@@ -543,9 +669,11 @@ async function start() {
     });
     video.srcObject = stream;
     await video.play();
+    sizePanel();
     await landmarkerReady;
     $("#start").classList.add("hidden");
     modeEl.textContent = MODE_LABEL.none;
+    panelGestureEl.textContent = "✋ Sin mano";
     requestAnimationFrame(loop);
   } catch (e) {
     console.error(e);
@@ -581,6 +709,7 @@ window.addEventListener("keydown", (e) => {
   } else if (k === "b") toggleCamera();
   else if (k === "e") $('[data-action="eraser"]').click();
   else if (k === "h") $("#help").classList.toggle("hidden");
+  else if (k === "k") togglePanel();
 });
 
 window.addEventListener("resize", resize);

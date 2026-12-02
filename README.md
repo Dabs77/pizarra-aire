@@ -23,7 +23,8 @@ Para usar la barra de herramientas, apunta con el índice a un botón y mantenlo
 - 🧽 Borrador (`E`)
 - ↩️ Deshacer (`Z`) — también recupera la pizarra después de limpiarla
 - 🗑️ Limpiar (`C`)
-- 🎥 Alternar fondo: pizarra blanca o tu cámara (`B`)
+- 🎥 Alternar fondo: tu cámara (por defecto, para ver los trazos sobre tu mano) o pizarra blanca (`B`)
+- 🦴 Panel de seguimiento (`K`): video con el esqueleto completo de la mano (21 puntos, un color por dedo), qué dedos detecta levantados y el gesto actual
 - 💾 Guardar como PNG (`S`)
 - `H` oculta la ayuda
 - También puedes dibujar con el ratón para probar.
