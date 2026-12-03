@@ -3,6 +3,8 @@ import {
   HandLandmarker,
   FilesetResolver,
 } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import { loadRecognizer, rasterize, topK, bounds } from "./recognizer.js";
+import { beautify } from "./shapes.js";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL_URL =
@@ -27,6 +29,11 @@ const FINGERS = [
   { key: "pinky", name: "Meñique", color: "#c084fc", chain: [0, 17, 18, 19, 20] },
 ];
 const PALM_CHAIN = [5, 9, 13, 17];
+
+// Reconocimiento de dibujos
+const RECOGNIZE_IDLE_MS = 1100; // tiempo sin dibujar para considerar el dibujo terminado
+const CONVERT_MIN = 0.55; // confianza mínima para reemplazar el dibujo
+const SURE_MIN = 0.4; // por debajo de esto se muestra como duda
 
 // ---------------------------------------------------------------- DOM
 const $ = (s) => document.querySelector(s);
@@ -53,7 +60,13 @@ const state = {
   strokes: [],
   current: null,
   lastCleared: null,
+  recognizeOn: true,
+  convertOn: true,
+  group: [], // trazos del dibujo que se está haciendo (aún sin reconocer)
+  lastPenEnd: 0,
 };
+
+let recognizer = null;
 
 let W = 0;
 let H = 0;
@@ -178,13 +191,38 @@ function drawTail(ctx, s) {
 }
 
 function drawStroke(ctx, s, finished = true) {
+  if (s.sharp) {
+    applyStyle(ctx, s);
+    ctx.beginPath();
+    s.points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    if (s.closed) ctx.closePath();
+    ctx.stroke();
+    ctx.globalCompositeOperation = "source-over";
+    return;
+  }
   for (let i = 0; i < s.points.length; i++) drawSegment(ctx, s, i);
   if (finished) drawTail(ctx, s);
 }
 
+function drawItem(ctx, it) {
+  if (it.type === "converted") return drawItem(ctx, it.shape);
+  if (it.type === "text") {
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = it.color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `${it.bold ? "700 " : ""}${Math.round(it.size)}px "Segoe UI", system-ui, "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+    ctx.fillText(it.text, it.x, it.y);
+    ctx.restore();
+    return;
+  }
+  drawStroke(ctx, it);
+}
+
 function redraw() {
   bctx.clearRect(0, 0, W, H);
-  for (const s of state.strokes) drawStroke(bctx, s);
+  for (const it of state.strokes) drawItem(bctx, it);
   if (state.current) drawStroke(bctx, state.current, false);
 }
 
@@ -215,13 +253,75 @@ function endStroke() {
   if (s.points.length) state.strokes.push(s);
   state.current = null;
   state.lastCleared = null;
+  if (s.erase) state.group = []; // si se borra, no se reconoce el dibujo a medias
+  else if (s.points.length) {
+    state.group.push(s);
+    state.lastPenEnd = performance.now();
+  }
 }
+
+// ---------------------------------------------------------------- Reconocimiento
+const chipEl = $("#recogChip");
+const recogBarsEl = $("#recogBars");
+let chipTimer = 0;
+
+function showChip(html, b) {
+  chipEl.innerHTML = html;
+  chipEl.style.left = `${Math.min(Math.max(b.cx, 120), W - 120)}px`;
+  chipEl.style.top = `${Math.max(b.minY - 16, 100)}px`;
+  chipEl.classList.add("show");
+  clearTimeout(chipTimer);
+  chipTimer = setTimeout(() => chipEl.classList.remove("show"), 3200);
+}
+
+function showBars(top) {
+  recogBarsEl.innerHTML = top
+    .map(
+      ({ p, cls }) => `<div class="bar"><span>${cls.emoji} ${cls.label}</span><b>${Math.round(p * 100)}%</b>
+        <i style="width:${(p * 100).toFixed(1)}%"></i></div>`,
+    )
+    .join("");
+}
+
+function recognizeGroup() {
+  const group = state.group;
+  state.group = [];
+  const strokes = group.map((s) => s.points);
+  const b = bounds(strokes);
+  if (Math.max(b.w, b.h) < 25) return; // un punto o garabato muy pequeño
+
+  const top = topK(recognizer.predict(rasterize(strokes)), recognizer.classes, 3);
+  const [best, second] = top;
+  showBars(top);
+
+  if (best.p < SURE_MIN) {
+    showChip(`🤔 ¿${best.cls.label} o ${second.cls.label}?`, b);
+    return;
+  }
+  showChip(`${best.cls.emoji} <b>${best.cls.label}</b> · ${Math.round(best.p * 100)}%`, b);
+
+  if (!state.convertOn || best.p < CONVERT_MIN) return;
+  const shape = beautify(best.cls, group);
+  if (!shape) return;
+  const set = new Set(group);
+  state.strokes = state.strokes.filter((it) => !set.has(it));
+  state.strokes.push({ type: "converted", shape, originals: group, label: best.cls.label });
+  redraw();
+}
+
+setInterval(() => {
+  if (!recognizer || !state.recognizeOn || !state.group.length || state.current) return;
+  if (performance.now() - state.lastPenEnd < RECOGNIZE_IDLE_MS) return;
+  recognizeGroup();
+}, 120);
 
 // ---------------------------------------------------------------- Acciones
 function undo() {
   endStroke();
-  if (state.strokes.length) state.strokes.pop();
-  else if (state.lastCleared) state.strokes = state.lastCleared;
+  state.group = [];
+  const last = state.strokes.pop();
+  if (last && last.type === "converted") state.strokes.push(...last.originals); // deshacer la conversión
+  else if (!last && state.lastCleared) state.strokes = state.lastCleared;
   state.lastCleared = null;
   redraw();
 }
@@ -231,6 +331,7 @@ function clearBoard() {
   if (!state.strokes.length) return;
   state.lastCleared = state.strokes; // se puede recuperar con deshacer
   state.strokes = [];
+  state.group = [];
   redraw();
 }
 
@@ -329,6 +430,15 @@ function buildToolbar() {
     clear: clearBoard,
     background: toggleCamera,
     panel: togglePanel,
+    recognize: (b) => {
+      state.recognizeOn = !state.recognizeOn;
+      state.group = [];
+      b.classList.toggle("active", state.recognizeOn);
+    },
+    convert: (b) => {
+      state.convertOn = !state.convertOn;
+      b.classList.toggle("active", state.convertOn);
+    },
     save,
   };
   document.querySelectorAll("[data-action]").forEach((b) => {
@@ -353,6 +463,8 @@ function buildToolbar() {
 
   applyCamera();
   applyPanel();
+  $('[data-action="recognize"]').classList.toggle("active", state.recognizeOn);
+  $('[data-action="convert"]').classList.toggle("active", state.convertOn);
 }
 
 const toolbarEl = $("#toolbar");
@@ -710,7 +822,15 @@ window.addEventListener("keydown", (e) => {
   else if (k === "e") $('[data-action="eraser"]').click();
   else if (k === "h") $("#help").classList.toggle("hidden");
   else if (k === "k") togglePanel();
+  else if (k === "r") $('[data-action="recognize"]').click();
+  else if (k === "t") $('[data-action="convert"]').click();
 });
+
+loadRecognizer()
+  .then((r) => {
+    recognizer = r;
+  })
+  .catch((e) => console.warn("No se pudo cargar el reconocedor de dibujos", e));
 
 window.addEventListener("resize", resize);
 $("#startBtn").addEventListener("click", start);

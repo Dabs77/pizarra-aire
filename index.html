@@ -24,6 +24,8 @@
       <button class="tool" data-action="clear" title="Limpiar (C)">🗑️</button>
       <button class="tool" data-action="background" title="Cámara / pizarra (B)">🎥</button>
       <button class="tool" data-action="panel" title="Panel de seguimiento (K)">🦴</button>
+      <button class="tool" data-action="recognize" title="Reconocer dibujos (R)">🧠</button>
+      <button class="tool" data-action="convert" title="Convertir en figura / emoji (T)">✨</button>
       <button class="tool" data-action="save" title="Guardar PNG (S)">💾</button>
     </div>
   </nav>
@@ -40,7 +42,13 @@
     </header>
     <canvas id="handCam"></canvas>
     <div id="fingers"></div>
+    <div id="recogPanel">
+      <div class="title">Reconocimiento</div>
+      <div id="recogBars"><small>Dibuja algo y espera un segundo…</small></div>
+    </div>
   </aside>
+
+  <div id="recogChip"></div>
 
   <aside id="help">
     <strong>Gestos</strong>
@@ -50,7 +58,8 @@
       <li>🖐️ Mano abierta → <b>borrar</b></li>
       <li>✊ Puño → <b>pausa</b></li>
     </ul>
-    <small>Teclas: Z deshacer · C limpiar · S guardar · B fondo · K panel · H ocultar ayuda</small>
+    <p>🧠 Dibuja una figura, un número o un objeto (sol, casa, gato…) y deja de dibujar un segundo: lo reconoce y ✨ lo convierte. <b>Z</b> deshace la conversión.</p>
+    <small>Teclas: Z deshacer · C limpiar · S guardar · B fondo · K panel · R reconocer · T convertir · H ocultar ayuda</small>
   </aside>
 
   <div id="start">

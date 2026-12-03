@@ -1,0 +1,380 @@
+{
+ "input": [
+  28,
+  28
+ ],
+ "dtype": "float16",
+ "classes": [
+  {
+   "id": "circle",
+   "label": "Círculo",
+   "emoji": "⚪",
+   "kind": "shape"
+  },
+  {
+   "id": "square",
+   "label": "Cuadrado",
+   "emoji": "⬜",
+   "kind": "shape"
+  },
+  {
+   "id": "triangle",
+   "label": "Triángulo",
+   "emoji": "🔺",
+   "kind": "shape"
+  },
+  {
+   "id": "star",
+   "label": "Estrella",
+   "emoji": "⭐",
+   "kind": "shape"
+  },
+  {
+   "id": "hexagon",
+   "label": "Hexágono",
+   "emoji": "⬡",
+   "kind": "shape"
+  },
+  {
+   "id": "octagon",
+   "label": "Octágono",
+   "emoji": "🛑",
+   "kind": "shape"
+  },
+  {
+   "id": "line",
+   "label": "Línea",
+   "emoji": "➖",
+   "kind": "shape"
+  },
+  {
+   "id": "zigzag",
+   "label": "Zigzag",
+   "emoji": "〰️",
+   "kind": "none"
+  },
+  {
+   "id": "smiley face",
+   "label": "Carita feliz",
+   "emoji": "😀",
+   "kind": "emoji"
+  },
+  {
+   "id": "sun",
+   "label": "Sol",
+   "emoji": "☀️",
+   "kind": "emoji"
+  },
+  {
+   "id": "moon",
+   "label": "Luna",
+   "emoji": "🌙",
+   "kind": "emoji"
+  },
+  {
+   "id": "cloud",
+   "label": "Nube",
+   "emoji": "☁️",
+   "kind": "emoji"
+  },
+  {
+   "id": "house",
+   "label": "Casa",
+   "emoji": "🏠",
+   "kind": "emoji"
+  },
+  {
+   "id": "tree",
+   "label": "Árbol",
+   "emoji": "🌳",
+   "kind": "emoji"
+  },
+  {
+   "id": "flower",
+   "label": "Flor",
+   "emoji": "🌸",
+   "kind": "emoji"
+  },
+  {
+   "id": "apple",
+   "label": "Manzana",
+   "emoji": "🍎",
+   "kind": "emoji"
+  },
+  {
+   "id": "fish",
+   "label": "Pez",
+   "emoji": "🐟",
+   "kind": "emoji"
+  },
+  {
+   "id": "cat",
+   "label": "Gato",
+   "emoji": "🐱",
+   "kind": "emoji"
+  },
+  {
+   "id": "dog",
+   "label": "Perro",
+   "emoji": "🐶",
+   "kind": "emoji"
+  },
+  {
+   "id": "car",
+   "label": "Carro",
+   "emoji": "🚗",
+   "kind": "emoji"
+  },
+  {
+   "id": "umbrella",
+   "label": "Paraguas",
+   "emoji": "☂️",
+   "kind": "emoji"
+  },
+  {
+   "id": "lightning",
+   "label": "Rayo",
+   "emoji": "⚡",
+   "kind": "emoji"
+  },
+  {
+   "id": "eye",
+   "label": "Ojo",
+   "emoji": "👁️",
+   "kind": "emoji"
+  },
+  {
+   "id": "key",
+   "label": "Llave",
+   "emoji": "🔑",
+   "kind": "emoji"
+  },
+  {
+   "id": "coffee cup",
+   "label": "Taza",
+   "emoji": "☕",
+   "kind": "emoji"
+  },
+  {
+   "id": "envelope",
+   "label": "Sobre",
+   "emoji": "✉️",
+   "kind": "emoji"
+  },
+  {
+   "id": "light bulb",
+   "label": "Bombillo",
+   "emoji": "💡",
+   "kind": "emoji"
+  },
+  {
+   "id": "snowman",
+   "label": "Muñeco de nieve",
+   "emoji": "⛄",
+   "kind": "emoji"
+  },
+  {
+   "id": "mushroom",
+   "label": "Hongo",
+   "emoji": "🍄",
+   "kind": "emoji"
+  },
+  {
+   "id": "ice cream",
+   "label": "Helado",
+   "emoji": "🍦",
+   "kind": "emoji"
+  },
+  {
+   "id": "pizza",
+   "label": "Pizza",
+   "emoji": "🍕",
+   "kind": "emoji"
+  },
+  {
+   "id": "rainbow",
+   "label": "Arcoíris",
+   "emoji": "🌈",
+   "kind": "emoji"
+  },
+  {
+   "id": "clock",
+   "label": "Reloj",
+   "emoji": "🕐",
+   "kind": "emoji"
+  },
+  {
+   "id": "airplane",
+   "label": "Avión",
+   "emoji": "✈️",
+   "kind": "emoji"
+  },
+  {
+   "id": "butterfly",
+   "label": "Mariposa",
+   "emoji": "🦋",
+   "kind": "emoji"
+  },
+  {
+   "id": "snake",
+   "label": "Serpiente",
+   "emoji": "🐍",
+   "kind": "emoji"
+  },
+  {
+   "id": "guitar",
+   "label": "Guitarra",
+   "emoji": "🎸",
+   "kind": "emoji"
+  },
+  {
+   "id": "crown",
+   "label": "Corona",
+   "emoji": "👑",
+   "kind": "emoji"
+  },
+  {
+   "id": "0",
+   "label": "Número 0",
+   "emoji": "0",
+   "kind": "digit"
+  },
+  {
+   "id": "1",
+   "label": "Número 1",
+   "emoji": "1",
+   "kind": "digit"
+  },
+  {
+   "id": "2",
+   "label": "Número 2",
+   "emoji": "2",
+   "kind": "digit"
+  },
+  {
+   "id": "3",
+   "label": "Número 3",
+   "emoji": "3",
+   "kind": "digit"
+  },
+  {
+   "id": "4",
+   "label": "Número 4",
+   "emoji": "4",
+   "kind": "digit"
+  },
+  {
+   "id": "5",
+   "label": "Número 5",
+   "emoji": "5",
+   "kind": "digit"
+  },
+  {
+   "id": "6",
+   "label": "Número 6",
+   "emoji": "6",
+   "kind": "digit"
+  },
+  {
+   "id": "7",
+   "label": "Número 7",
+   "emoji": "7",
+   "kind": "digit"
+  },
+  {
+   "id": "8",
+   "label": "Número 8",
+   "emoji": "8",
+   "kind": "digit"
+  },
+  {
+   "id": "9",
+   "label": "Número 9",
+   "emoji": "9",
+   "kind": "digit"
+  }
+ ],
+ "layers": [
+  {
+   "name": "conv1.w",
+   "shape": [
+    32,
+    1,
+    3,
+    3
+   ],
+   "offset": 0
+  },
+  {
+   "name": "conv1.b",
+   "shape": [
+    32
+   ],
+   "offset": 288
+  },
+  {
+   "name": "conv2.w",
+   "shape": [
+    64,
+    32,
+    3,
+    3
+   ],
+   "offset": 320
+  },
+  {
+   "name": "conv2.b",
+   "shape": [
+    64
+   ],
+   "offset": 18752
+  },
+  {
+   "name": "conv3.w",
+   "shape": [
+    128,
+    64,
+    3,
+    3
+   ],
+   "offset": 18816
+  },
+  {
+   "name": "conv3.b",
+   "shape": [
+    128
+   ],
+   "offset": 92544
+  },
+  {
+   "name": "fc1.w",
+   "shape": [
+    256,
+    1152
+   ],
+   "offset": 92672
+  },
+  {
+   "name": "fc1.b",
+   "shape": [
+    256
+   ],
+   "offset": 387584
+  },
+  {
+   "name": "fc2.w",
+   "shape": [
+    48,
+    256
+   ],
+   "offset": 387840
+  },
+  {
+   "name": "fc2.b",
+   "shape": [
+    48
+   ],
+   "offset": 400128
+  }
+ ]
+}

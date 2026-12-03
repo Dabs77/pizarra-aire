@@ -17,6 +17,20 @@ Todo corre en el navegador con [MediaPipe Hand Landmarker](https://ai.google.dev
 
 Para usar la barra de herramientas, apunta con el índice a un botón y mantenlo ahí ~0.6 s (se llena un anillo azul).
 
+## 🧠 Reconoce lo que dibujas
+
+Dibuja algo y deja de dibujar ~1 segundo: la app adivina qué es y (si está activado ✨) lo **convierte**:
+
+- **Figuras** → versión perfecta: círculo, cuadrado, triángulo, estrella, hexágono, octágono, línea (zigzag solo se reconoce)
+- **Números 0–9** → el número escrito
+- **Dibujos** → su emoji: carita feliz, sol, luna, nube, casa, árbol, flor, manzana, pez, gato, perro, carro, paraguas, rayo, ojo, llave, taza, sobre, bombillo, muñeco de nieve, hongo, helado, pizza, arcoíris, reloj, avión, mariposa, serpiente, guitarra y corona
+
+Precisión en datos de validación: **93%** en las 48 clases. Las confusiones más comunes son hexágono↔octágono, luna↔círculo, gato↔perro y "1"↔línea; un **0** suele salir como círculo (es el mismo trazo).
+
+Un dibujo puede tener varios trazos (por ejemplo, una casa): mientras no pases más de ~1 s sin dibujar, cuenta como el mismo dibujo. Si no está seguro, te muestra las dos opciones más probables y no convierte nada. **Z** deshace la conversión y te devuelve tu trazo original.
+
+El modelo es una red neuronal convolucional pequeña (~400 mil parámetros, 0.8 MB) entrenada con [Quick, Draw! dataset](https://github.com/googlecreativelab/quickdraw-dataset) (formas y dibujos) y [MNIST convertido a trazos](https://github.com/edwin-de-jong/mnist-digits-stroke-sequence-data) (dígitos), y corre en JavaScript puro, sin librerías. Para reentrenarla o cambiar las clases, mira [`training/`](training/).
+
 ## Herramientas y atajos
 
 - 🎨 7 colores y 3 grosores
@@ -25,6 +39,7 @@ Para usar la barra de herramientas, apunta con el índice a un botón y mantenlo
 - 🗑️ Limpiar (`C`)
 - 🎥 Alternar fondo: tu cámara (por defecto, para ver los trazos sobre tu mano) o pizarra blanca (`B`)
 - 🦴 Panel de seguimiento (`K`): video con el esqueleto completo de la mano (21 puntos, un color por dedo), qué dedos detecta levantados y el gesto actual
+- 🧠 Reconocer dibujos on/off (`R`) · ✨ Convertir en figura/emoji on/off (`T`)
 - 💾 Guardar como PNG (`S`)
 - `H` oculta la ayuda
 - También puedes dibujar con el ratón para probar.
